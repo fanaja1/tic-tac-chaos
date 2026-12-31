@@ -223,10 +223,12 @@ h1 span {
 }
 
 .viewport {
+  --viewport-pad: 10px;
+  --board-gap: clamp(6px, 1.6vw, 11px);
   position: relative;
   width: min(100%, 620px);
   margin: 0 auto;
-  padding: 10px;
+  padding: var(--viewport-pad);
   border-radius: 28px;
   background:
     linear-gradient(145deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.025)),
@@ -237,9 +239,8 @@ h1 span {
 .board {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: clamp(6px, 1.6vw, 11px);
+  gap: var(--board-gap);
   aspect-ratio: 1;
-  transition: transform 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.2);
 }
 
 .board-event {
@@ -278,6 +279,26 @@ h1 span {
   opacity: 1;
 }
 
+.cell-outside-zone {
+  cursor: not-allowed;
+  background: linear-gradient(150deg, #171b36, #0d1026);
+  border-color: rgba(255, 255, 255, 0.055);
+  filter: saturate(0.5) brightness(0.68);
+}
+
+.cell-outside-zone span {
+  filter: blur(1.6px);
+  opacity: 0.72;
+}
+
+.cell-playable {
+  border-color: rgba(0, 229, 199, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 0 1px rgba(0, 229, 199, 0.08),
+    0 8px 18px rgba(0, 0, 0, 0.2);
+}
+
 .cell span {
   font-size: clamp(2rem, 8vw, 4.4rem);
   font-weight: 950;
@@ -307,13 +328,17 @@ h1 span {
   filter: saturate(1.25);
 }
 
-.cell-center {
+.cell-in-zone {
   background: linear-gradient(150deg, #2b356e, #19204a);
 }
 
+.cell-fogged {
+  filter: saturate(0.25) brightness(0.5);
+}
+
 .cell-fogged span {
-  filter: blur(9px);
-  opacity: 0.38;
+  filter: blur(10px);
+  opacity: 0.3;
   transform: scale(0.9);
 }
 
@@ -325,19 +350,32 @@ h1 span {
 .cell-winning {
   border-color: var(--yellow);
   background: linear-gradient(150deg, #66551a, #3c2f08);
+  filter: none;
   animation: winning-pulse 0.72s ease-in-out infinite alternate;
 }
 
+.cell-winning span {
+  filter: none;
+  opacity: 1;
+}
+
 .clear-overlay {
+  --cell-size: calc((100% - (2 * var(--viewport-pad)) - (4 * var(--board-gap))) / 5);
   position: absolute;
-  top: calc(10px + (100% - 20px) * 0.2);
-  left: calc(10px + (100% - 20px) * 0.2);
-  width: calc((100% - 20px) * 0.6);
-  height: calc((100% - 20px) * 0.6);
-  border: 2px solid rgba(0, 229, 199, 0.58);
+  top: calc(var(--viewport-pad) + (var(--cell-size) + var(--board-gap)) * var(--zone-row, 1));
+  left: calc(var(--viewport-pad) + (var(--cell-size) + var(--board-gap)) * var(--zone-col, 1));
+  width: calc((var(--cell-size) * 3) + (var(--board-gap) * 2));
+  height: calc((var(--cell-size) * 3) + (var(--board-gap) * 2));
+  border: 2px solid rgba(0, 229, 199, 0.78);
   border-radius: 24px;
   pointer-events: none;
-  box-shadow: 0 0 0 999px rgba(4, 6, 20, 0.1), inset 0 0 32px rgba(0, 229, 199, 0.06);
+  box-shadow:
+    0 0 0 999px rgba(4, 6, 20, 0.16),
+    0 0 24px rgba(0, 229, 199, 0.18),
+    inset 0 0 32px rgba(0, 229, 199, 0.07);
+  transition:
+    top 0.48s cubic-bezier(0.2, 0.9, 0.25, 1.15),
+    left 0.48s cubic-bezier(0.2, 0.9, 0.25, 1.15);
 }
 
 .clear-overlay span {
@@ -653,15 +691,11 @@ footer {
   }
 
   .viewport {
-    padding: 6px;
+    --viewport-pad: 6px;
     border-radius: 22px;
   }
 
   .clear-overlay {
-    top: calc(6px + (100% - 12px) * 0.2);
-    left: calc(6px + (100% - 12px) * 0.2);
-    width: calc((100% - 12px) * 0.6);
-    height: calc((100% - 12px) * 0.6);
     border-radius: 18px;
   }
 

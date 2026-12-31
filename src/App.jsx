@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 
 const SIZE = 5;
+const ZONE_SIZE = 3;
+const CENTER_ZONE = { row: 1, col: 1 };
 const WIN_LENGTH = 4;
 const TURN_SECONDS = 15;
 const MAX_METEORS = 4;
@@ -65,11 +67,92 @@ function getResult(board) {
   return null;
 }
 
-function randomOffset() {
-  return {
-    row: Math.floor(Math.random() * 3) - 1,
-    col: Math.floor(Math.random() * 3) - 1,
-  };
+function isInZone(index, zone) {
+  const row = Math.floor(index / SIZE);
+  const col = index % SIZE;
+  return (
+    row >= zone.row &&
+    row < zone.row + ZONE_SIZE &&
+    col >= zone.col &&
+    col < zone.col + ZONE_SIZE
+  );
+}
+
+function zoneCells(zone) {
+  const cells = [];
+  for (let row = zone.row; row < zone.row + ZONE_SIZE; row += 1) {
+    for (let col = zone.col; col < zone.col + ZONE_SIZE; col += 1) {
+      cells.push(row * SIZE + col);
+    }
+  }
+  return cells;
+}
+
+function zoneHasFreeCell(board, zone) {
+  return zoneCells(zone).some((index) => board[index] === null);
+}
+
+function allZonePositions() {
+  const positions = [];
+  for (let row = 0; row <= SIZE - ZONE_SIZE; row += 1) {
+    for (let col = 0; col <= SIZE - ZONE_SIZE; col += 1) {
+      positions.push({ row, col });
+    }
+  }
+  return positions;
+}
+
+function chooseNextZone(board, currentZone) {
+  if (!board.some((cell) => cell === null)) {
+    return { zone: currentZone, moved: false, rescued: false };
+  }
+
+  const positions = allZonePositions();
+  const isCurrent = (zone) => zone.row === currentZone.row && zone.col === currentZone.col;
+  const isNeighbour = (zone) =>
+    Math.abs(zone.row - currentZone.row) <= 1 &&
+    Math.abs(zone.col - currentZone.col) <= 1;
+
+  const neighbours = positions.filter(
+    (zone) => !isCurrent(zone) && isNeighbour(zone) && zoneHasFreeCell(board, zone),
+  );
+  if (neighbours.length) {
+    return { zone: randomItem(neighbours), moved: true, rescued: false };
+  }
+
+  // Anti-blocage : si aucune voisine immédiate n'offre de case libre,
+  // la zone fait un saut de secours vers une position jouable.
+  const rescuePositions = positions.filter(
+    (zone) => !isCurrent(zone) && zoneHasFreeCell(board, zone),
+  );
+  if (rescuePositions.length) {
+    return { zone: randomItem(rescuePositions), moved: true, rescued: true };
+  }
+
+  return { zone: currentZone, moved: false, rescued: false };
+}
+
+function zoneDirectionLabel(from, to) {
+  const rowStep = Math.sign(to.row - from.row);
+  const colStep = Math.sign(to.col - from.col);
+  if (rowStep === 0 && colStep === 0) return "sur place";
+  const vertical = rowStep < 0 ? "haut" : rowStep > 0 ? "bas" : "";
+  const horizontal = colStep < 0 ? "gauche" : colStep > 0 ? "droite" : "";
+  return [vertical, horizontal].filter(Boolean).join("-");
+}
+
+function zonePositionLabel(zone) {
+  return `coin haut-gauche en ligne ${zone.row + 1}, colonne ${zone.col + 1}`;
+}
+
+function zoneMoveMessage(from, choice) {
+  if (!choice.moved) {
+    return "La zone nette reste sur place : c’est la seule position encore jouable.";
+  }
+  if (choice.rescued) {
+    return `Saut de secours : la zone nette file vers le ${zoneDirectionLabel(from, choice.zone)} (${zonePositionLabel(choice.zone)}) pour garder une case jouable.`;
+  }
+  return `La zone nette glisse vers le ${zoneDirectionLabel(from, choice.zone)} (${zonePositionLabel(choice.zone)}). Tu ne peux jouer que dans ses 9 cases.`;
 }
 
 function randomChaosGain() {
@@ -218,7 +301,7 @@ function applyChaosEvent(board, nextPlayer, context) {
   } else if (type === "brouillard") {
     fogTurns = 2;
     title = "Brouillard";
-    message = "Pendant deux coups, seuls les pions de la zone centrale restent nets.";
+    message = "Pendant deux coups, les pions hors de la zone nette sont presque cachés ; seuls ceux dans la zone restent nets.";
   } else if (type === "coup-double") {
     extraPlayer = nextPlayer;
     title = "Coup double";
@@ -260,10 +343,8 @@ function scoreAiMove(board, index) {
   return score;
 }
 
-function chooseAiMove(board) {
-  const empty = board
-    .map((cell, index) => (cell === null ? index : null))
-    .filter((index) => index !== null);
+function chooseAiMove(board, zone) {
+  const empty = zoneCells(zone).filter((index) => board[index] === null);
   if (!empty.length) return null;
   return empty.sort((a, b) => scoreAiMove(board, b) - scoreAiMove(board, a))[0];
 }
@@ -280,14 +361,14 @@ function App() {
   const [fogTurns, setFogTurns] = useState(0);
   const [extraPlayer, setExtraPlayer] = useState(null);
   const [lastMove, setLastMove] = useState(null);
-  const [offset, setOffset] = useState({ row: 0, col: 0 });
+  const [zone, setZone] = useState(CENTER_ZONE);
   const [banner, setBanner] = useState({
     title: "Prêt pour le chaos ?",
-    message: "Aligne 4 pions. À chaque coup, la carte bouge et la jauge monte.",
+    message: "Tu ne peux jouer que dans la zone nette. Après chaque coup, elle se déplace.",
     type: "depart",
   });
   const [log, setLog] = useState([
-    { id: 0, text: "Manche 1 : X commence. Aleo milalao !" },
+    { id: 0, text: "Manche 1 : X commence dans la zone nette centrale. Aleo milalao !" },
   ]);
   const [timerOn, setTimerOn] = useState(true);
   const [timeLeft, setTimeLeft] = useState(TURN_SECONDS);
@@ -404,7 +485,7 @@ function App() {
   }
 
   function doMove(index) {
-    if (result || busy || board[index] !== null) return;
+    if (result || busy || board[index] !== null || !isInZone(index, zone)) return;
 
     const player = turn;
     const opponent = player === "X" ? "O" : "X";
@@ -412,7 +493,6 @@ function App() {
     nextBoard[index] = player;
     setLastMove(index);
     setTimeLeft(TURN_SECONDS);
-    setOffset(randomOffset());
     playSound(player);
     vibrate(18);
 
@@ -435,7 +515,7 @@ function App() {
         }
       : {
           title: `Au tour de ${playerName(nextTurn)}`,
-          message: "La carte vient de se décaler. Garde un œil sur la jauge de chaos.",
+          message: "",
           type: "tour",
         };
 
@@ -470,6 +550,17 @@ function App() {
       setFogTurns(nextFogTurns);
     }
 
+    // La zone bouge après chaque coup, une fois l'événement chaos appliqué,
+    // pour garantir une case libre au joueur suivant.
+    const zoneChoice = chooseNextZone(nextBoard, zone);
+    const zoneMessage = zoneMoveMessage(zone, zoneChoice);
+    if (zoneChoice.rescued) addLog(zoneMessage);
+    setZone(zoneChoice.zone);
+    nextBanner = {
+      ...nextBanner,
+      message: [nextBanner.message, zoneMessage].filter(Boolean).join(" "),
+    };
+
     setBoard(nextBoard);
     setExtraPlayer(nextExtraPlayer);
     setTurn(nextTurn);
@@ -481,17 +572,19 @@ function App() {
     if (result || busy || timeoutHandledRef.current === turnCount) return;
     timeoutHandledRef.current = turnCount;
     const nextTurn = turn === "X" ? "O" : "X";
+    const zoneChoice = chooseNextZone(board, zone);
+    const zoneMessage = zoneMoveMessage(zone, zoneChoice);
     setExtraPlayer(null);
     setTimeLeft(TURN_SECONDS);
     setFogTurns((value) => Math.max(0, value - 1));
     setChaos((value) => Math.min(96, value + 25));
-    setOffset(randomOffset());
+    setZone(zoneChoice.zone);
     setBanner({
       title: "Temps écoulé",
-      message: `${playerName(turn)} perd son tour. La jauge de chaos grimpe de 25 %.`,
+      message: `${playerName(turn)} perd son tour et la jauge de chaos grimpe de 25 %. ${zoneMessage}`,
       type: "temps",
     });
-    addLog(`Temps écoulé pour ${playerName(turn)} : tour perdu, chaos +25 %.`);
+    addLog(`Temps écoulé pour ${playerName(turn)} : tour perdu, chaos +25 %. ${zoneMessage}`);
     playSound("timeout");
     vibrate([70, 40, 70]);
     setTurn(nextTurn);
@@ -523,11 +616,11 @@ function App() {
   useEffect(() => {
     if (!isAiTurn || busy) return undefined;
     const timeout = window.setTimeout(() => {
-      const move = chooseAiMove(board);
+      const move = chooseAiMove(board, zone);
       if (move !== null) doMoveRef.current(move);
     }, 720);
     return () => window.clearTimeout(timeout);
-  }, [isAiTurn, busy, board]);
+  }, [isAiTurn, busy, board, zone]);
 
   useEffect(() => () => window.clearTimeout(busyTimeoutRef.current), []);
 
@@ -542,7 +635,7 @@ function App() {
     setFogTurns(0);
     setExtraPlayer(null);
     setLastMove(null);
-    setOffset({ row: 0, col: 0 });
+    setZone(CENTER_ZONE);
     setRound(nextRound);
     setTimeLeft(TURN_SECONDS);
     setTurnCount((value) => value + 1);
@@ -550,10 +643,10 @@ function App() {
     if (!keepScores) setScores({ X: 0, O: 0, draws: 0 });
     setBanner({
       title: `Manche ${nextRound}`,
-      message: `${playerName(nextStarter)} commence. Aligne 4 pions avant que le plateau ne déraille.`,
+      message: `${playerName(nextStarter)} commence. On ne peut jouer que dans la zone nette, recentrée au milieu ; après chaque coup, elle se déplace.`,
       type: "depart",
     });
-    addLog(`Manche ${nextRound} : ${playerName(nextStarter)} commence.`);
+    addLog(`Manche ${nextRound} : ${playerName(nextStarter)} commence, zone nette recentrée.`);
   }
 
   function newRound() {
@@ -582,18 +675,20 @@ function App() {
     setFogTurns(0);
     setExtraPlayer(null);
     setLastMove(null);
-    setOffset({ row: 0, col: 0 });
+    setZone(CENTER_ZONE);
     setTurnCount((value) => value + 1);
     setBanner({
       title: nextMode === "solo" ? "Solo contre Chaos" : "Duel local",
       message: nextMode === "solo"
-        ? "Tu joues X. Chaos répond en O et surveille tes menaces."
-        : "Deux joueurs, un seul plateau, beaucoup trop d’événements.",
+        ? "Tu joues X, Chaos répond en O. Tous les deux, vous ne pouvez jouer que dans la zone nette mobile."
+        : "Deux joueurs, un seul plateau. Vous ne pouvez jouer que dans la zone nette, qui bouge après chaque coup.",
       type: "depart",
     });
     setLog([{
       id: logIdRef.current,
-      text: nextMode === "solo" ? "Mode solo : X commence contre Chaos." : "Mode duel : X commence.",
+      text: nextMode === "solo"
+        ? "Mode solo : X commence contre Chaos, zone nette au centre."
+        : "Mode duel : X commence, zone nette au centre.",
     }]);
     logIdRef.current += 1;
   }
@@ -607,13 +702,16 @@ function App() {
 
   function cellLabel(cell, row, col) {
     const position = `Ligne ${row + 1}, colonne ${col + 1}`;
-    const inCenter = row >= 1 && row <= 3 && col >= 1 && col <= 3;
-    if (fogTurns > 0 && !inCenter && (cell === "X" || cell === "O")) {
-      return `${position}, pion caché par le brouillard`;
+    const inZone = isInZone(row * SIZE + col, zone);
+    const zoneText = inZone ? "dans la zone nette" : "hors de la zone nette";
+    if (fogTurns > 0 && !inZone && (cell === "X" || cell === "O")) {
+      return `${position}, ${zoneText}, pion caché par le brouillard, non jouable`;
     }
-    if (cell === "#") return `${position}, case bloquée par une météorite`;
-    if (cell) return `${position}, pion ${cell}`;
-    return `${position}, case vide`;
+    if (cell === "#") return `${position}, ${zoneText}, case bloquée par une météorite, non jouable`;
+    if (cell) return `${position}, ${zoneText}, pion ${cell}, non jouable`;
+    return inZone
+      ? `${position}, dans la zone nette, case vide jouable`
+      : `${position}, hors de la zone nette, case vide non jouable`;
   }
 
   return (
@@ -639,8 +737,8 @@ function App() {
         <p className="eyebrow">Le morpion 5 × 5 de Fanaja</p>
         <h1>Tic-Tac-<span>Chaos</span></h1>
         <p className="subtitle">
-          Aligne <strong>4 pions</strong>, survis à la carte qui bouge,
-          puis regarde le plateau décider tout seul.
+          Aligne <strong>4 pions</strong> sur le 5 × 5, mais tu ne peux jouer
+          que dans la <strong>zone nette 3 × 3</strong> — et elle se déplace après chaque coup.
         </p>
       </header>
 
@@ -689,25 +787,29 @@ function App() {
             <span>Chaos {Math.round(chaos)} %</span>
           </div>
 
-          <div className="viewport">
+          <div
+            className="viewport"
+            style={{ "--zone-row": zone.row, "--zone-col": zone.col }}
+          >
             <div
               key={eventPulse}
               className={`board ${busy ? "board-event" : ""}`}
-              style={{ transform: `translate(${offset.col * 7}px, ${offset.row * 7}px)` }}
               role="grid"
-              aria-label="Grille de jeu de cinq lignes et cinq colonnes"
+              aria-label={`Grille de jeu de cinq lignes et cinq colonnes. Zone nette mobile, ${zonePositionLabel(zone)}. Seules les cases libres dans la zone nette sont jouables.`}
             >
               {board.map((cell, index) => {
                 const row = Math.floor(index / SIZE);
                 const col = index % SIZE;
-                const inCenter = row >= 1 && row <= 3 && col >= 1 && col <= 3;
-                const fogged = fogTurns > 0 && !inCenter && (cell === "X" || cell === "O");
+                const inZone = isInZone(index, zone);
+                const playable = inZone && cell === null && !result;
+                const fogged = fogTurns > 0 && !inZone && (cell === "X" || cell === "O");
                 const classes = [
                   "cell",
                   cell === "X" ? "cell-x" : "",
                   cell === "O" ? "cell-o" : "",
                   cell === "#" ? "cell-blocked" : "",
-                  inCenter ? "cell-center" : "",
+                  inZone ? "cell-in-zone" : "cell-outside-zone",
+                  playable ? "cell-playable" : "",
                   fogged ? "cell-fogged" : "",
                   winningCells.has(index) ? "cell-winning" : "",
                   lastMove === index ? "cell-last" : "",
@@ -720,7 +822,7 @@ function App() {
                     role="gridcell"
                     className={classes}
                     aria-label={cellLabel(cell, row, col)}
-                    disabled={cell !== null || Boolean(result) || busy || isAiTurn}
+                    disabled={!playable || busy || isAiTurn}
                     onClick={() => doMove(index)}
                   >
                     <span aria-hidden="true">{cell === "#" ? "☄" : cell}</span>
@@ -800,9 +902,10 @@ function App() {
             <summary>Comment jouer ?</summary>
             <ul>
               <li>Grille 5 × 5 : aligne 4 pions horizontalement, verticalement ou en diagonale.</li>
-              <li>Après chaque coup, la carte se décale et la jauge de chaos monte.</li>
-              <li>À 100 %, un événement frappe : gravité, rotation, météorite, portail, séisme, brouillard, miroir ou coup double.</li>
-              <li>Avec le timer, dépasser 15 secondes fait perdre son tour et ajoute 25 % de chaos.</li>
+              <li>Tu ne peux jouer que dans la zone nette 3 × 3. Les cases hors zone sont visibles, mais non jouables.</li>
+              <li>Après chaque coup, la zone nette se déplace d’au plus une case et la jauge de chaos monte. Si elle risquait de bloquer le joueur suivant, elle fait un saut de secours vers une case libre.</li>
+              <li>À 100 %, un événement frappe tout le plateau : gravité, rotation, météorite, portail, séisme, brouillard, miroir ou coup double.</li>
+              <li>Avec le timer, dépasser 15 secondes fait perdre son tour, déplace la zone nette et ajoute 25 % de chaos.</li>
               <li>Si le chaos crée deux victoires en même temps, la manche est nulle.</li>
             </ul>
           </details>
